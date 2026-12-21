@@ -1,9 +1,10 @@
 import html
 import ipaddress
+import json
 import re
 from datetime import datetime, timedelta, timezone
 from email import policy
-from email.parser import Parser
+from email.parser import BytesParser
 from email.utils import parseaddr, parsedate_to_datetime
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
@@ -32,27 +33,52 @@ NAVIGATE = re.compile(r'\b(?:click|open|visit|follow\s+the\s+link|access|klicka|
 LOGIN_PATH = re.compile(r'/(?:login|log-in|signin|sign-in|sso|auth)(?:[/?#._-]|$)', re.I)
 
 
-def parse_email(raw):
-    message = Parser(policy=policy.default).parsestr(raw)
-    # Pasted text without headers should remain Unicode, not be MIME-decoded as ASCII.
-    if not list(message.keys()):
-        return {"from": "", "reply_to": "", "date": "", "subject": "", "body": raw}
-    parts = []
-    for part in message.walk():
-        if part.get_content_type() not in ("text/plain", "text/html"):
-            continue
-        if part.get_content_disposition() == "attachment":
-            continue
+def _normalize_newlines(text):
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _part_text(part):
+    """Decoded text of a MIME part; tolerates unknown/bad charsets."""
+    try:
+        if part.get_content_charset() is None:      # undeclared charset: assume UTF-8
+            raise LookupError
         content = part.get_content()
-        if isinstance(content, str):
-            parts.append(content)
-    return {
-        "from": str(message.get("From", "")),
-        "reply_to": str(message.get("Reply-To", "")),
-        "date": str(message.get("Date", "")),
-        "subject": str(message.get("Subject", "")),
-        "body": "\n".join(parts),
-    }
+    except (LookupError, UnicodeError):
+        payload = part.get_payload(decode=True) or b""
+        content = payload.decode("utf-8", errors="replace")
+    return _normalize_newlines(content) if isinstance(content, str) else ""
+
+
+def parse_email(raw):
+    """Return {"subject", "from", "reply_to", "date", "body", "html"} as strings.
+
+    body = text/plain content, html = text/html content (each one string, line
+    breaks preserved, multiple parts joined with a newline). Anything missing is "".
+    """
+    # Parse from bytes so raw 8-bit (non-ASCII) bodies decode via their charset.
+    message = BytesParser(policy=policy.default).parsebytes(raw.encode("utf-8", "surrogateescape"))
+    result = {"subject": "", "from": "", "reply_to": "", "date": "", "body": "", "html": ""}
+    if not list(message.keys()):
+        
+        result["body"] = _normalize_newlines(raw)
+    else:
+        for key, header in (("subject", "Subject"), ("from", "From"),
+                            ("reply_to", "Reply-To"), ("date", "Date")):
+            result[key] = str(message.get(header, "") or "")
+        plain, markup = [], []
+        for part in message.walk():
+            kind = part.get_content_type()
+            if kind not in ("text/plain", "text/html"):
+                continue
+            if part.get_content_disposition() == "attachment":
+                continue
+            (plain if kind == "text/plain" else markup).append(_part_text(part))
+        result["body"] = "\n".join(plain)
+        result["html"] = "\n".join(markup)
+
+    # TEMPORARY: output of the JSON
+    print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
+    return result
 
 
 def clean_html(text):
@@ -192,8 +218,9 @@ def present_unnegated(lines, pattern):
 
 def extract_facts(email, urgency_hours=48, institution_domains=(), login_hosts=(), sender_roles=None):
     lines_subject = clauses(email.get("subject", ""))
-    lines = lines_subject + clauses(email.get("body", ""))
-    text = clean_html(email.get("subject", "") + "\n" + email.get("body", ""))
+    content = email.get("body", "") + "\n" + email.get("html", "")
+    lines = lines_subject + clauses(content)
+    text = clean_html(email.get("subject", "") + "\n" + content)
     links = extract_links(text)
     institution_domains = [d.lower().strip(".") for d in institution_domains]
     login_hosts = [d.lower().strip(".") for d in login_hosts]
