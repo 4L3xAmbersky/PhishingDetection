@@ -1,60 +1,106 @@
-RULES = [
-    ("credential_link", {"credential_request", "link"}, "INFO",
-     "The message explicitly asks for credentials and includes a link."),
-    ("payment_link", {"payment_request", "link"}, "INFO",
-     "The message requests payment and includes a link."),
-    ("login_link", {"login_prompt", "link"}, "INFO",
-     "The email directs the reader to log in, without necessarily naming a password."),
-    ("account_link", {"account_action", "link"}, "INFO",
-     "An account verification/change is described alongside a link."),
-    ("resource_link", {"resource_notice", "link"}, "INFO",
-     "A resource is described as available; the link could be an implied access step."),
-    ("official_portal_link", {"portal_claim", "link"}, "INFO",
-     "The message describes a linked portal/site as official."),
-    ("account_consequence_link", {"account_action", "account_consequence", "link"}, "INFO",
-     "An account change and potential loss of access appear with a link."),
-    ("external_resource_link", {"resource_notice", "outside_org_link"}, "INFO",
-     "A resource notice links outside configured institutional/approved hosts (often legitimate)."),
-    ("login_path_off_list", {"login_path_hint", "outside_login_hosts"}, "INFO",
-     "A URL looks login-related but is not on the configured approved-login list; the path alone proves nothing."),
+# These two checks concern the whole message.
+MESSAGE_RULES = [
     ("reply_to_difference", {"reply_to_domain_difference"}, "INFO",
-     "Reply-To and From domains differ (common for legitimate mailing services)."),
-    ("pressured_credential_link", {"credential_link", "credential_urgency"}, "INFO",
-     "A direct credential request and time pressure occur together."),
-    ("unapproved_login_link", {"login_prompt", "outside_login_hosts"}, "CHECK",
-     "The email asks the reader to log in through a lone link not on the verified login-host list."),
-    ("official_external_portal", {"portal_claim", "outside_org_link", "single_link", "trust_configured"}, "CHECK",
-     "A site claimed to be official is outside the configured institution and approved login hosts."),
+     "Replies go to a different domain. Mailing services sometimes do this."),
     ("sender_authority_conflict", {"sender_role_conflict"}, "CHECK",
-     "A sender independently known as a student makes an account-administration claim."),
-    ("displayed_url_mismatch", {"link_label_mismatch"}, "CHECK",
-     "Visible URL hostname and actual linked hostname disagree."),
-    ("url_with_userinfo", {"url_userinfo"}, "CHECK",
-     "A link contains a user-info (@) component that can disguise its true host."),
-    ("insecure_login_link", {"login_prompt", "http_link", "single_link"}, "CHECK",
-     "The email directs the user to log in using a plain-HTTP link."),
-    ("ip_login_link", {"login_prompt", "ip_address_link", "single_link"}, "CHECK",
-     "A login instruction points to a numeric IP-address URL."),
-    ("official_unapproved_login", {"official_portal_link", "unapproved_login_link"}, "CHECK",
-     "A claimed official login is not on the independently verified login-host list."),
+     "A sender known as a student makes an account administration claim."),
 ]
+
+CONTEXT_RULES = [
+    ("direct_secret", {"credential_request"}, "CHECK",
+     "The message asks the reader to supply a password or verification code."),
+    ("payment_request_seen", {"payment_request"}, "INFO",
+     "The reader is asked to make a payment."),
+    ("pressured_payment", {"payment_request_seen", "urgency"}, "CHECK",
+     "A payment instruction comes with a short deadline."),
+    ("pressured_credentials", {"direct_secret", "urgency"}, "CHECK",
+     "Time pressure accompanies the request for credentials."),
+    ("changed_payment_destination", {"payment_redirect"}, "INFO",
+     "The reader is asked to use new payment details."),
+    ("rushed_redirection", {"changed_payment_destination", "urgency"}, "CHECK",
+     "The change of payment destination comes with time pressure."),
+    ("redirected_reply", {"changed_payment_destination", "reply_to_domain_difference"}, "CHECK",
+     "A payment change is requested and replies go to another domain."),
+    ("embedded_domain", {"embedded_sender_domain"}, "CHECK",
+     "The address includes the sender domain followed by another domain."),
+    ("displayed_url_mismatch", {"link_label_mismatch"}, "CHECK",
+     "The displayed domain differs from the actual destination."),
+    ("url_with_userinfo", {"url_userinfo"}, "CHECK",
+     "The address includes a user-info component that can obscure the host."),
+    ("resource_link", {"resource_notice", "link"}, "INFO",
+     "A resource notice is followed by a link."),
+    ("implied_access", {"resource", "navigation_prompt", "link"}, "INFO",
+     "The reader is directed to a linked resource."),
+    ("account_link", {"account_action", "link"}, "INFO",
+     "The link accompanies a request to change or confirm account details."),
+    ("login_link", {"login_prompt", "link"}, "INFO",
+     "The reader is asked to sign in."),
+    ("implied_login", {"implied_access", "login_path_hint"}, "INFO",
+     "The destination suggests a sign-in step to access the resource."),
+    ("notice_login", {"resource_link", "login_path_hint"}, "INFO",
+     "The notice links to a possible sign-in page."),
+    ("account_login", {"account_link", "login_path_hint"}, "INFO",
+     "The account action leads to a possible sign-in page."),
+    ("possible_login", {"navigation_prompt", "login_path_hint", "link"}, "INFO",
+     "The requested action points to a possible sign-in page."),
+    ("pressured_change", {"account_link", "urgency", "different_domain"}, "CHECK",
+     "The reader is pressed to change account details on a different domain."),
+    ("review_activity", {"activity_alert", "navigation_prompt", "link"}, "INFO",
+     "An activity alert asks the reader to follow a link to respond."),
+    ("external_activity_review", {"review_activity", "different_domain"}, "CHECK",
+     "The alert asks the reader to act on a different domain from the sender."),
+    ("account_pressure", {"account_consequence", "navigation_prompt", "link"}, "CHECK",
+     "The message directs the reader to act through a link to avoid losing access."),
+    ("urgent_external_access", {"implied_access", "urgency", "different_domain"}, "CHECK",
+     "The reader is pressed to open a resource on a different domain from the sender."),
+    ("external_sign_in", {"sign_in_step", "different_domain"}, "CHECK",
+     "The possible login is on a different domain from the sender. Check the destination."),
+    ("insecure_login_link", {"sign_in_step", "http_link"}, "CHECK",
+     "The possible sign-in uses an unencrypted HTTP link."),
+    ("ip_login_link", {"sign_in_step", "ip_address_link"}, "CHECK",
+     "The possible sign-in points to a numeric IP address."),
+    ("unapproved_login_link", {"sign_in_step", "outside_login_hosts"}, "CHECK",
+     "The site is absent from the configured login hosts."),
+    ("official_external_portal", {"portal_claim", "outside_org_link"}, "CHECK",
+     "The claimed official portal is outside the configured domains."),
+]
+RULES = MESSAGE_RULES + CONTEXT_RULES
 
 
 def infer(facts):
-    known = {key for key, value in facts.items() if isinstance(value, bool) and value}
+    summary = {k for k, v in facts.items() if v is True}
     fired = []
-    review = False
-    changed = True
-    while changed:
-        changed = False
-        for name, prerequisites, level, explanation in RULES:
-            if name not in known and prerequisites <= known:
+    for name, required, level, explanation in MESSAGE_RULES:
+        if required <= summary:
+            fired.append(f"[{level}] {name}: {explanation}")
+
+    for context in facts.get("contexts", [{"facts": summary, "host": "", "text": ""}]):
+        known = set(context["facts"])
+        host = context["host"]
+        quote = context["text"][-140:]
+        changed = True
+        while changed:
+            changed = False
+            for name, required, level, explanation in CONTEXT_RULES:
+                if name in known or not required <= known:
+                    continue
                 known.add(name)
-                fired.append(f"[{level}] {name}: {explanation}")
-                review |= level == "CHECK"
                 changed = True
-    if review:
-        return "Review suggested (placeholder)", fired
+                if name in ("implied_login", "notice_login", "login_link", "account_login", "possible_login"):
+                    if "sign_in_step" in known:
+                        continue
+                    known.add("sign_in_step")
+                if name == "resource_link" and "navigation_prompt" in known:
+                    continue
+                detail = f" Destination: {host}." if host else ""
+                if quote and (level == "CHECK" or not host):
+                    detail += f' “{quote}”'
+                message = f"[{level}] {name}: {explanation}{detail}"
+                if message not in fired:
+                    fired.append(message)
+
+    if any(line.startswith("[CHECK]") for line in fired):
+        return "Review suggested", fired
     if fired:
-        return "Observations only (placeholder)", fired
+        return "Observations only", fired
     return "No rule triggered (not verified safe)", fired

@@ -1,0 +1,6 @@
+From: Campus <staff@campus.example>
+Subject: Results
+Content-Type: text/html; charset=utf-8
+
+<p>Your examination results are available.</p>
+<p><a href="https://portal.example/login">Open the portal</a></p>
